@@ -7,8 +7,58 @@ from rest_framework.test import APIClient
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from organization.models import Organization
-from organization.serializers import OrganizationUpdateBody
+from organization.serializers import OrganizationCreateBody, OrganizationUpdateBody
 from user.models import UserProfile
+
+
+class OrganizationCreateBodyTests(TestCase):
+    def test_create_normalizes_omitted_empty_and_null_optional_fields(self):
+        org_omitted = OrganizationCreateBody(data={"name": "omitted.example.com"})
+        self.assertTrue(org_omitted.is_valid(), org_omitted.errors)
+        created_omitted = org_omitted.save()
+        self.assertIsNone(created_omitted.agent_url)
+        self.assertIsNone(created_omitted.msp_id)
+
+        org_empty = OrganizationCreateBody(
+            data={
+                "name": "empty.example.com",
+                "agent_url": "",
+                "msp_id": "",
+            }
+        )
+        self.assertTrue(org_empty.is_valid(), org_empty.errors)
+        created_empty = org_empty.save()
+        self.assertIsNone(created_empty.agent_url)
+        self.assertIsNone(created_empty.msp_id)
+
+        org_null = OrganizationCreateBody(
+            data={
+                "name": "null.example.com",
+                "agent_url": None,
+                "msp_id": None,
+            }
+        )
+        self.assertTrue(org_null.is_valid(), org_null.errors)
+        created_null = org_null.save()
+        self.assertIsNone(created_null.agent_url)
+        self.assertIsNone(created_null.msp_id)
+
+    def test_create_rejects_duplicate_values(self):
+        Organization.objects.create(
+            name="existing.example.com",
+            agent_url="https://existing-agent.example.com",
+            msp_id="ExistingMSP",
+        )
+        for field, value in (
+            ("name", "existing.example.com"),
+            ("agent_url", "https://existing-agent.example.com"),
+            ("msp_id", "ExistingMSP"),
+        ):
+            with self.subTest(field=field):
+                payload = {"name": "unique.example.com", field: value}
+                serializer = OrganizationCreateBody(data=payload)
+                self.assertFalse(serializer.is_valid())
+                self.assertIn(field, serializer.errors)
 
 
 class OrganizationUpdateBodyTests(TestCase):
@@ -59,19 +109,32 @@ class OrganizationUpdateBodyTests(TestCase):
         })
 
         self.organization.refresh_from_db()
-        self.assertEqual(self.organization.msp_id, "")
+        self.assertIsNone(self.organization.msp_id)
         self.assertEqual(self.organization.agent_url, "https://agent.example.com")
 
-    def test_explicit_null_msp_id_is_rejected(self):
+    def test_can_clear_msp_id_with_explicit_null(self):
+        self.update_organization({
+            "name": self.organization.name,
+            "msp_id": None,
+        })
+
+        self.organization.refresh_from_db()
+        self.assertIsNone(self.organization.msp_id)
+        self.assertEqual(self.organization.agent_url, "https://agent.example.com")
+
+    def test_partial_update_preserves_omitted_fields(self):
         serializer = OrganizationUpdateBody(
-            data={
-                "name": self.organization.name,
-                "msp_id": None,
-            },
+            data={"msp_id": ""},
             context={"organization": self.organization},
+            partial=True,
         )
-        self.assertFalse(serializer.is_valid())
-        self.assertIn("msp_id", serializer.errors)
+        self.assertTrue(serializer.is_valid(), serializer.errors)
+        serializer.save()
+
+        self.organization.refresh_from_db()
+        self.assertEqual(self.organization.name, "org.example.com")
+        self.assertEqual(self.organization.agent_url, "https://agent.example.com")
+        self.assertIsNone(self.organization.msp_id)
 
     def test_omitted_optional_fields_are_preserved(self):
         self.update_organization({
@@ -202,7 +265,32 @@ class OrganizationUpdateEndpointTests(TestCase):
         self.assertEqual(res.status_code, status.HTTP_200_OK)
         self.assertEqual(res.data["data"]["name"], "updated.example.com")
         self.assertIsNone(res.data["data"]["agent_url"])
-        self.assertEqual(res.data["data"]["msp_id"], "")
+        self.assertIsNone(res.data["data"]["msp_id"])
+
+    def test_put_can_clear_msp_id_for_two_organizations(self):
+        self._auth(self.admin_token)
+
+        res1 = self.client.put(
+            self.url,
+            {"name": self.organization.name, "msp_id": ""},
+            format="json",
+        )
+        self.assertEqual(res1.status_code, status.HTTP_200_OK)
+        self.assertIsNone(res1.data["data"]["msp_id"])
+
+        other_url = f"/api/v1/organizations/{self.other_organization.id}"
+        res2 = self.client.put(
+            other_url,
+            {"name": self.other_organization.name, "msp_id": None},
+            format="json",
+        )
+        self.assertEqual(res2.status_code, status.HTTP_200_OK)
+        self.assertIsNone(res2.data["data"]["msp_id"])
+
+        self.organization.refresh_from_db()
+        self.other_organization.refresh_from_db()
+        self.assertIsNone(self.organization.msp_id)
+        self.assertIsNone(self.other_organization.msp_id)
 
     def test_put_rejects_invalid_url_and_duplicates(self):
         self._auth(self.admin_token)
