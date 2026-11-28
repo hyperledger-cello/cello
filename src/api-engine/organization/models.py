@@ -1,3 +1,6 @@
+#
+# SPDX-License-Identifier: Apache-2.0
+#
 from django.db import models
 
 from common.validators import validate_host, validate_url
@@ -30,7 +33,9 @@ class Organization(models.Model):
         help_text="Fabric MSP ID",
         max_length=256,
         unique=True,
+        null=True,
         blank=True,
+        default=None,
     )
     created_at = models.DateTimeField(auto_now_add=True)
 

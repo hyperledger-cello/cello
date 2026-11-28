@@ -46,7 +46,11 @@ class OrganizationCreateBody(serializers.Serializer):
         default=None,
     )
     msp_id = serializers.CharField(
-        max_length=256, required=False, allow_blank=True
+        max_length=256,
+        required=False,
+        allow_blank=True,
+        allow_null=True,
+        default=None,
     )
 
     def _unique_queryset(self):
@@ -63,29 +67,33 @@ class OrganizationCreateBody(serializers.Serializer):
         return value
 
     def validate_agent_url(self, value):
-        if value:
-            try:
-                validate_url(value)
-            except Exception:
-                raise serializers.ValidationError(
-                    "Invalid URL format. Must start with http:// or https://"
-                )
-            if self._unique_queryset().filter(agent_url=value).exists():
-                raise serializers.ValidationError(
-                    "An organization with this agent URL already exists."
-                )
+        if not value:
+            return None
+        try:
+            validate_url(value)
+        except Exception:
+            raise serializers.ValidationError(
+                "Invalid URL format. Must start with http:// or https://"
+            )
+        if self._unique_queryset().filter(agent_url=value).exists():
+            raise serializers.ValidationError(
+                "An organization with this agent URL already exists."
+            )
         return value
 
     def validate_msp_id(self, value):
-        if value and self._unique_queryset().filter(msp_id=value).exists():
+        if not value:
+            return None
+        if self._unique_queryset().filter(msp_id=value).exists():
             raise serializers.ValidationError(
                 "An organization with this MSP ID already exists."
             )
         return value
 
     def create(self, validated_data):
-        if not validated_data.get("agent_url"):
-            validated_data["agent_url"] = None
+        for field in ("agent_url", "msp_id"):
+            if not validated_data.get(field):
+                validated_data[field] = None
         return Organization.objects.create(**validated_data)
 
 
@@ -96,11 +104,17 @@ class OrganizationUpdateBody(OrganizationCreateBody):
         allow_blank=True,
         allow_null=True,
     )
+    msp_id = serializers.CharField(
+        max_length=256,
+        required=False,
+        allow_blank=True,
+        allow_null=True,
+    )
 
     def create(self, validated_data):
         instance = self.context["organization"]
         for attr, val in validated_data.items():
-            if attr == "agent_url" and not val:
+            if attr in ("agent_url", "msp_id") and not val:
                 val = None
             setattr(instance, attr, val)
         instance.save()
