@@ -217,6 +217,15 @@ class ChannelInvitationCreateBody(serializers.Serializer):
                 ]
             })
 
+        missing_msp_ids = [o.name for o in orgs if not o.msp_id]
+        if missing_msp_ids:
+            raise serializers.ValidationError({
+                field_key: [
+                    f"Organization has no MSP ID: {name}"
+                    for name in missing_msp_ids
+                ]
+            })
+
         org_pks = [o.pk for o in orgs]
         active_invitees = ChannelInvitationInvitee.objects.filter(
             organization__in=org_pks,

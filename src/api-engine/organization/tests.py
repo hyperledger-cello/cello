@@ -1,7 +1,9 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 #
-from django.test import TestCase
+from django.core.management import call_command
+from django.db.migrations.exceptions import IrreversibleError
+from django.test import TestCase, TransactionTestCase
 from rest_framework import status
 from rest_framework.test import APIClient
 from rest_framework_simplejwt.tokens import RefreshToken
@@ -9,6 +11,20 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from organization.models import Organization
 from organization.serializers import OrganizationCreateBody, OrganizationUpdateBody
 from user.models import UserProfile
+
+
+class OrganizationMigrationTests(TransactionTestCase):
+    def test_nullable_msp_id_migration_cannot_be_unapplied(self):
+        first = Organization.objects.create(name="first.example.com")
+        second = Organization.objects.create(name="second.example.com")
+
+        with self.assertRaises(IrreversibleError):
+            call_command("migrate", "organization", "0003", verbosity=0)
+
+        first.refresh_from_db()
+        second.refresh_from_db()
+        self.assertIsNone(first.msp_id)
+        self.assertIsNone(second.msp_id)
 
 
 class OrganizationCreateBodyTests(TestCase):
