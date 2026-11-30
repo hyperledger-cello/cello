@@ -13,7 +13,10 @@ tools are the copilot's (`copilot/tools.py`), so both share one definition.
 - `list_chaincodes`
 - `list_organizations`
 
-The list tools take an optional `limit` (default 50).
+The list tools take an optional `limit` (default 50, maximum 100) and
+`page` (default 1). Use the same page size when requesting the next page.
+Older callers can still use `per_page` instead of `limit`; a request with
+only `page` uses the old page size of 100.
 
 ## Setup
 
@@ -56,12 +59,16 @@ export CELLO_API_BASE=http://localhost:8080/api/v1 # optional
 
 ## MCP client config
 
-Copy the example and replace the placeholder paths with absolute paths
-on your machine:
+For Claude Code, copy the example to the repository root and replace the
+placeholder paths with absolute paths on your machine. Start the client from
+the shell where you exported `CELLO_API_KEY` so it can expand the variable.
 
 ```bash
-cp .mcp.example.json .mcp.json
+cp .mcp.example.json ../../.mcp.json
 ```
+
+For other MCP clients, set `CELLO_API_KEY` and, if needed, `CELLO_API_BASE`
+in the server environment using the client's configuration.
 
 ## Test
 

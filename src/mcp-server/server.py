@@ -11,6 +11,7 @@ cannot drift. Authentication is a per-user API key sent as
 import asyncio
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -32,20 +33,14 @@ from copilot.tools import (  # noqa: E402
 CELLO_API_BASE = os.environ.get(
     "CELLO_API_BASE", "http://localhost:8080/api/v1"
 )
+# ApiKey.issue uses token_hex(6) and token_urlsafe(32).
+API_KEY_PATTERN = re.compile(r"[0-9a-f]{12}\.[A-Za-z0-9_-]{43}")
 
 server = Server("Cello")
 
 
 def _json(data: dict) -> str:
     return json.dumps(data, indent=2)
-
-
-def _context() -> ToolContext:
-    key = os.environ.get("CELLO_API_KEY", "")
-    return ToolContext(
-        auth_header=f"Api-Key {key}" if key else "",
-        api_base=CELLO_API_BASE,
-    )
 
 
 @server.list_tools()
@@ -62,8 +57,8 @@ async def handle_list_tools() -> list[types.Tool]:
 
 @server.call_tool()
 async def handle_call_tool(name: str, arguments: dict | None):
-    context = _context()
-    if not context.auth_header and name != "check_health":
+    key = os.environ.get("CELLO_API_KEY", "") if name != "check_health" else ""
+    if name != "check_health" and not key:
         result = {
             "ok": False,
             "error": "CELLO_API_KEY is not set",
@@ -72,7 +67,16 @@ async def handle_call_tool(name: str, arguments: dict | None):
                 "CELLO_API_KEY in the MCP server environment."
             ),
         }
+    elif key and not API_KEY_PATTERN.fullmatch(key):
+        result = {
+            "ok": False,
+            "error": "CELLO_API_KEY is not a valid Cello API key",
+        }
     else:
+        context = ToolContext(
+            auth_header=f"Api-Key {key}" if key else "",
+            api_base=CELLO_API_BASE,
+        )
         try:
             result = await asyncio.to_thread(
                 run_tool, name, arguments or {}, context

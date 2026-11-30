@@ -31,6 +31,19 @@ def error(message, detail="", hint=""):
     return payload
 
 
+def _use_supplied_auth(request):
+    # Requests skips implicit .netrc authentication when auth is explicit.
+    return request
+
+
+def _response_detail(response, auth_header):
+    detail = response.text
+    credential = auth_header.partition(" ")[2].strip()
+    if credential:
+        detail = detail.replace(credential, "[redacted]")
+    return detail[:500]
+
+
 def get(api_base, auth_header, path, params=None):
     """Authenticated GET against the Cello REST API.
 
@@ -48,40 +61,41 @@ def get(api_base, auth_header, path, params=None):
         resp = requests.get(
             url,
             headers={"Authorization": auth_header},
+            auth=_use_supplied_auth,
+            allow_redirects=False,
             params=params,
             timeout=TIMEOUT,
         )
-    except requests.exceptions.ConnectionError as exc:
+    except requests.exceptions.ConnectionError:
         return error(
             "Cello API is not reachable",
-            detail=str(exc),
             hint=(
                 "Verify the API Engine is running and the API base is correct."
             ),
         )
-    except requests.exceptions.Timeout as exc:
-        return error("Cello API request timed out", detail=str(exc))
-    except requests.exceptions.RequestException as exc:
-        return error("Cello API request failed", detail=str(exc))
+    except requests.exceptions.Timeout:
+        return error("Cello API request timed out")
+    except (requests.exceptions.RequestException, ValueError):
+        return error("Cello API request failed")
 
     if resp.status_code == 401:
         return error(
             "Cello rejected the request (HTTP 401)",
-            detail=resp.text[:500],
-            hint="The session token may be expired or lack permission.",
+            detail=_response_detail(resp, auth_header),
+            hint="Check that the credential is valid and has read access.",
         )
-    if resp.status_code >= 400:
+    if resp.status_code >= 300:
         return error(
             "Cello API returned HTTP %s" % resp.status_code,
-            detail=resp.text[:500],
-            hint="Check the request and the Cello server state.",
+            detail=_response_detail(resp, auth_header),
+            hint="Check the API base URL and the Cello server state.",
         )
     try:
         return {"ok": True, "data": resp.json()}
     except ValueError:
         return error(
             "Cello returned a non-JSON response",
-            detail=resp.text[:500],
+            detail=_response_detail(resp, auth_header),
             hint="Check the API base points at the API root.",
         )
 
@@ -111,30 +125,38 @@ def total(body):
     return int(reported) if isinstance(reported, int) else len(items(body))
 
 
-def _listing(api_base, auth_header, path, key, limit):
-    params = {"per_page": min(limit, MAX_PER_PAGE)}
-    body = get(api_base, auth_header, path, params=params)
+def _listing(api_base, auth_header, key, limit, page, per_page):
+    if per_page is None:
+        per_page = limit if limit is not None else (
+            50 if page is None else MAX_PER_PAGE
+        )
+    params = {"per_page": min(per_page, MAX_PER_PAGE)}
+    if page is not None:
+        params["page"] = page
+    body = get(api_base, auth_header, key, params=params)
     if not body.get("ok"):
         return body
-    page = items(body)[:limit]
-    return {"ok": True, "count": len(page), "total": total(body), key: page}
+    rows = items(body)[:params["per_page"]]
+    return {"ok": True, "count": len(rows), "total": total(body), key: rows}
 
 
-def list_nodes(api_base, auth_header, limit=50):
-    return _listing(api_base, auth_header, "nodes", "nodes", limit)
+def list_nodes(api_base, auth_header, limit=None, page=None, per_page=None):
+    return _listing(api_base, auth_header, "nodes", limit, page, per_page)
 
 
-def list_channels(api_base, auth_header, limit=50):
-    return _listing(api_base, auth_header, "channels", "channels", limit)
+def list_channels(api_base, auth_header, limit=None, page=None, per_page=None):
+    return _listing(api_base, auth_header, "channels", limit, page, per_page)
 
 
-def list_chaincodes(api_base, auth_header, limit=50):
-    return _listing(api_base, auth_header, "chaincodes", "chaincodes", limit)
+def list_chaincodes(api_base, auth_header, limit=None, page=None, per_page=None):
+    return _listing(api_base, auth_header, "chaincodes", limit, page, per_page)
 
 
-def list_organizations(api_base, auth_header, limit=50):
+def list_organizations(
+    api_base, auth_header, limit=None, page=None, per_page=None
+):
     return _listing(
-        api_base, auth_header, "organizations", "organizations", limit
+        api_base, auth_header, "organizations", limit, page, per_page
     )
 
 
@@ -142,7 +164,10 @@ def check_health(api_base):
     """Check API Engine reachability without authentication."""
     url = "%s/docs" % api_base.rstrip("/")
     try:
-        resp = requests.get(url, timeout=HEALTH_TIMEOUT)
+        resp = requests.get(
+            url, auth=_use_supplied_auth, allow_redirects=False,
+            timeout=HEALTH_TIMEOUT,
+        )
     except requests.exceptions.Timeout as exc:
         return error(
             "Cello API health check timed out",
