@@ -7,7 +7,8 @@
         "/ABSOLUTE/PATH/TO/cello/src/mcp-server/server.py"
       ],
       "env": {
-        "CELLO_API_BASE": "http://localhost:8080/api/v1"
+        "CELLO_API_BASE": "http://localhost:8080/api/v1",
+        "CELLO_API_KEY": "PASTE_YOUR_API_KEY"
       }
     }
   }

@@ -5,9 +5,9 @@
 
 The caller supplies the API root and an ``Authorization`` header value, so this
 module has no opinion about where the token comes from. The copilot forwards the
-end user's JWT; the MCP server in ``src/mcp-server/`` logs in with a service
-account and holds its own. Both need the same five queries, which is why they
-live here rather than inside either caller.
+end user's JWT; the MCP server in ``src/mcp-server/`` sends a per-user API key.
+Both need the same five queries, which is why they live here rather than inside
+either caller.
 
 No function raises. Failures come back as ``{"ok": False, "error": ...}`` so an
 LLM sees a message it can explain instead of the request aborting. Callers that
@@ -39,7 +39,9 @@ def get(api_base, auth_header, path, params=None):
     if not auth_header:
         return error(
             "No Authorization header to forward",
-            hint="This client must be called on behalf of an authenticated user.",
+            hint=(
+                "This client must be called on behalf of an authenticated user."
+            ),
         )
     url = "%s/%s" % (api_base.rstrip("/"), path.lstrip("/"))
     try:
@@ -53,7 +55,9 @@ def get(api_base, auth_header, path, params=None):
         return error(
             "Cello API is not reachable",
             detail=str(exc),
-            hint="Verify the API Engine is running and the API base is correct.",
+            hint=(
+                "Verify the API Engine is running and the API base is correct."
+            ),
         )
     except requests.exceptions.Timeout as exc:
         return error("Cello API request timed out", detail=str(exc))
@@ -83,11 +87,10 @@ def get(api_base, auth_header, path, params=None):
 
 
 # --------------------------------------------------------------------------
-# List envelope. Cello wraps list payloads as
-# {"status", "msg", "data": {"total": N, "data": [...]}} via common.responses.ok.
-# ``get`` nests that under body["data"], so unwrapping is two levels. The lookups
-# below are deliberately lenient: an upstream shape change should degrade to an
-# empty list rather than raise inside a tool call.
+# Cello wraps list payloads as
+# {"status", "msg", "data": {"total": N, "data": [...]}}.
+# ``get`` nests that under body["data"], so unwrapping takes two levels.
+# If the upstream shape changes, return an empty list inside the tool call.
 # --------------------------------------------------------------------------
 
 
@@ -109,9 +112,8 @@ def total(body):
 
 
 def _listing(api_base, auth_header, path, key, limit):
-    body = get(
-        api_base, auth_header, path, params={"per_page": min(limit, MAX_PER_PAGE)}
-    )
+    params = {"per_page": min(limit, MAX_PER_PAGE)}
+    body = get(api_base, auth_header, path, params=params)
     if not body.get("ok"):
         return body
     page = items(body)[:limit]
@@ -131,11 +133,13 @@ def list_chaincodes(api_base, auth_header, limit=50):
 
 
 def list_organizations(api_base, auth_header, limit=50):
-    return _listing(api_base, auth_header, "organizations", "organizations", limit)
+    return _listing(
+        api_base, auth_header, "organizations", "organizations", limit
+    )
 
 
 def check_health(api_base):
-    """Is the API Engine answering? Unauthenticated, so it works before login."""
+    """Check API Engine reachability without authentication."""
     url = "%s/docs" % api_base.rstrip("/")
     try:
         resp = requests.get(url, timeout=HEALTH_TIMEOUT)

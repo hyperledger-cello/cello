@@ -1,8 +1,9 @@
 # Cello MCP Server
 
 A read-only MCP server for inspecting a Hyperledger Cello API Engine.
-It logs in with `/api/v1/login`, caches the JWT, and exposes a few
-query tools. It never creates, updates, or deletes anything.
+It authenticates with a per-user API key (`Authorization: Api-Key <key>`) and
+exposes a few query tools. It never creates, updates, or deletes anything. The
+tools are the copilot's (`copilot/tools.py`), so both share one definition.
 
 ## Tools
 
@@ -11,6 +12,8 @@ query tools. It never creates, updates, or deletes anything.
 - `list_channels`
 - `list_chaincodes`
 - `list_organizations`
+
+The list tools take an optional `limit` (default 50).
 
 ## Setup
 
@@ -23,29 +26,33 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-## Credentials
+## API key
 
-Provide a Cello account via environment variables:
+Log in once with `POST /api/v1/login` to get a JWT (copy `data.token`):
 
 ```bash
-export CELLO_EMAIL=user@example.com
-export CELLO_PASSWORD=change_me
+curl -s -X POST http://localhost:8080/api/v1/login \
+  -H "Content-Type: application/json" \
+  -d '{"email": "user@example.com", "password": "change_me"}'
+```
+
+Then create a key with `POST /api/v1/api-keys` using `Authorization: JWT <token>`
+and body `{"name":"mcp"}`:
+
+```bash
+curl -s -X POST http://localhost:8080/api/v1/api-keys \
+  -H "Authorization: JWT <token>" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"mcp"}'
+```
+
+The key is shown only once, is read-only by default, and expires after 90 days.
+Set `CELLO_API_KEY` (and optionally `CELLO_API_BASE`):
+
+```bash
+export CELLO_API_KEY=paste-the-key-here
 export CELLO_API_BASE=http://localhost:8080/api/v1 # optional
 ```
-
-Or via `~/.cello/credentials`:
-
-```bash
-mkdir -p ~/.cello
-cat > ~/.cello/credentials <<'EOF'
-CELLO_EMAIL=user@example.com
-CELLO_PASSWORD=change_me
-EOF
-chmod 600 ~/.cello/credentials
-```
-
-The JWT is cached at `~/.cello/token` (mode `0600`) and refreshed
-automatically when it expires.
 
 ## MCP client config
 
