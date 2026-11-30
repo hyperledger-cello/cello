@@ -47,6 +47,18 @@ As Docker Compose V1 will reach its [end of life](https://www.docker.com/blog/an
   $ make start
   ```
 
+### 2.5 Upgrade the API Engine database
+
+Take a verified database backup before starting an API Engine upgrade that
+applies `organization.0004_alter_organization_msp_id`. This migration converts
+empty organization MSP IDs to `NULL` and allows multiple organizations to have
+no MSP ID. The previous schema cannot represent that state, so Django rejects
+attempts to reverse the migration.
+
+To roll back the upgrade, stop Cello services, restore the pre-upgrade
+database backup, and restart using the previous API Engine version. Preserve
+and reconcile any writes made after the backup before returning to service.
+
 ## 3. Troubleshoot
 
 
