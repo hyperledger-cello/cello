@@ -32,7 +32,7 @@ class NodeViewSet(viewsets.ViewSet):
                 {
                     "total": p.count,
                     "data": NodeResponse(
-                        p.page(serializer.data['page']).object_list,
+                        p.get_page(serializer.data['page']).object_list,
                         context={"organization": request.user.organization},
                         many=True).data
                 },
