@@ -47,7 +47,7 @@ class UserViewSet(viewsets.ViewSet):
             data=ok(UserList({
                 "total": p.count,
                 "data": UserInfo(
-                    p.page(serializer.data['page']).object_list,
+                    p.get_page(serializer.data['page']).object_list,
                     many=True
                 ).data,
             }).data),
