@@ -149,6 +149,23 @@ class ApiKeyTests(TestCase):
         res = self.client.post(f"{KEYS}/{key.id}/revoke", **auth)
         self.assertEqual(res.status_code, 401)
 
+    def test_api_key_cannot_change_the_password(self):
+        _, auth = self.issue(scope=ApiKey.Scope.WRITE)
+        res = self.client.put(
+            f"{USERS}/password", {"password": "taken0ver!"}, **auth
+        )
+        self.assertEqual(res.status_code, 401)
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password("pw12345!"))
+
+    def test_jwt_can_still_change_the_password(self):
+        res = self.client.put(
+            f"{USERS}/password", {"password": "n3w-pass!"}, **self.jwt()
+        )
+        self.assertEqual(res.status_code, 204)
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password("n3w-pass!"))
+
     def test_keys_are_private_to_their_owner(self):
         other = self.make_user("two")
         key, _ = self.issue(user=other)

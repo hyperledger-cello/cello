@@ -11,6 +11,7 @@ from rest_framework.decorators import action
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
+from rest_framework_simplejwt.authentication import JWTAuthentication
 
 from api.common import ok
 from api.common.response import make_response_serializer
@@ -93,6 +94,9 @@ class UserViewSet(viewsets.ViewSet):
         methods=["PUT"],
         detail=False,
         url_path="password",
+        # JWT only: an API key must not be able to set the account password,
+        # or a leaked key could take over the account and outlive its revocation.
+        authentication_classes=[JWTAuthentication],
     )
     def password(self, request: Request) -> Response:
         serializer = UserPasswordUpdate(data=request.data, context={"request": request})
