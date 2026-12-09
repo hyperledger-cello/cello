@@ -529,6 +529,33 @@ class ChannelInvitationEndpointTests(TestCase):
         self.assertEqual(resp.status_code, status.HTTP_201_CREATED)
         self.assertEqual(ChannelInvitation.objects.count(), 1)
 
+    @patch("channel.serializers.create_invitation_artifact")
+    def test_invitees_without_msp_id_are_rejected(self, mock_create_artifact):
+        mock_create_artifact.side_effect = RuntimeError("Missing MSP ID")
+        self._auth(self.admin_token)
+
+        for msp_id in (None, ""):
+            self.invited_org.msp_id = msp_id
+            self.invited_org.save(update_fields=["msp_id"])
+            for field, values in (
+                ("organization_ids", [self.other_org.id, self.invited_org.id]),
+                ("organization_names", [self.other_org.name, self.invited_org.name]),
+            ):
+                with self.subTest(msp_id=msp_id, field=field):
+                    resp = self.client.post(
+                        self._url("invitations"), {field: values}, format="json"
+                    )
+
+                    self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST)
+                    self.assertEqual(
+                        resp.data[field],
+                        [f"Organization has no MSP ID: {self.invited_org.name}"],
+                    )
+
+        mock_create_artifact.assert_not_called()
+        self.assertFalse(ChannelInvitation.objects.exists())
+        self.assertFalse(ChannelInvitationInvitee.objects.exists())
+
     def test_non_member_cannot_create(self):
         self._auth(self.other_token)
 
