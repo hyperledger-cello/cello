@@ -64,3 +64,48 @@ class UserListPaginationTests(TestCase):
     def test_invalid_page_is_a_validation_error(self):
         self.assertEqual(self.list_users("?page=0").status_code, 400)
         self.assertEqual(self.list_users("?page=abc").status_code, 400)
+
+
+class UserDestroyTests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.org = Organization.objects.create(
+            name="org1.example.com",
+            agent_url="http://agent-org1:8080/api/v1/",
+            msp_id="Org1MSP",
+        )
+        self.other_org = Organization.objects.create(
+            name="org2.example.com",
+            agent_url="http://agent-org2:8080/api/v1/",
+            msp_id="Org2MSP",
+        )
+        self.admin = UserProfile.objects.create_user(
+            username="admin",
+            email="admin@example.com",
+            password="pw12345!",
+            organization=self.org,
+        )
+        token = RefreshToken.for_user(self.admin).access_token
+        self.auth = {"HTTP_AUTHORIZATION": f"JWT {token}"}
+
+    def test_destroy_user_in_same_organization(self):
+        target = UserProfile.objects.create_user(
+            username="member",
+            email="member@example.com",
+            password="pw12345!",
+            organization=self.org,
+        )
+        res = self.client.delete(f"{USERS}/{target.id}", **self.auth)
+        self.assertEqual(res.status_code, 204)
+        self.assertFalse(UserProfile.objects.filter(id=target.id).exists())
+
+    def test_destroy_user_in_other_organization_fails(self):
+        other_user = UserProfile.objects.create_user(
+            username="other",
+            email="other@example.com",
+            password="pw12345!",
+            organization=self.other_org,
+        )
+        res = self.client.delete(f"{USERS}/{other_user.id}", **self.auth)
+        self.assertNotEqual(res.status_code, 204)
+        self.assertTrue(UserProfile.objects.filter(id=other_user.id).exists())
