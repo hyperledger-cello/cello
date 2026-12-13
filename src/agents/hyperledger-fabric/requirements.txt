@@ -1,4 +1,4 @@
-django==6.0.8
+django==6.0.11
 psycopg==3.3.2
 djangorestframework==3.18.2
 drf-spectacular==0.29.0
