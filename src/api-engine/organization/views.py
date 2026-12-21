@@ -59,7 +59,7 @@ class OrganizationViewSet(viewsets.ViewSet):
             data=ok(OrganizationList({
                 "total": p.count,
                 "data": OrganizationResponse(
-                    p.page(serializer.data["page"]).object_list,
+                    p.get_page(serializer.data["page"]).object_list,
                     many=True
                 ).data
             }).data)

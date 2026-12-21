@@ -76,7 +76,7 @@ class ChannelViewSet(viewsets.ViewSet):
             status=status.HTTP_200_OK,
             data=ok(ChannelList({
                 "total": p.count,
-                "data": ChannelResponse(p.page(serializer.data["page"]).object_list, many=True).data,
+                "data": ChannelResponse(p.get_page(serializer.data["page"]).object_list, many=True).data,
             }).data),
         )
 
@@ -121,7 +121,7 @@ class ChannelViewSet(viewsets.ViewSet):
                 data=ok(ChannelInvitationList({
                     "total": p.count,
                     "data": ChannelInvitationResponse(
-                        p.page(page_serializer.data["page"]).object_list, many=True
+                        p.get_page(page_serializer.data["page"]).object_list, many=True
                     ).data,
                 }).data),
             )
@@ -408,7 +408,7 @@ class InvitationViewSet(viewsets.ViewSet):
             data=ok(ChannelInvitationList({
                 "total": p.count,
                 "data": ChannelInvitationResponse(
-                    p.page(page_serializer.data["page"]).object_list, many=True
+                    p.get_page(page_serializer.data["page"]).object_list, many=True
                 ).data,
             }).data),
         )
