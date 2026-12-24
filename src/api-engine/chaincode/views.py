@@ -4,6 +4,7 @@ from rest_framework.decorators import action
 from rest_framework.parsers import JSONParser, MultiPartParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
+from django.db import transaction
 
 from api.common.response import make_response_serializer
 from chaincode.models import Chaincode
@@ -27,6 +28,12 @@ class ChaincodeViewSet(viewsets.ViewSet):
             if request_action == 'transact':
                 return [JSONParser()]
         return [MultiPartParser(), JSONParser()]
+
+    @staticmethod
+    def _lock_organization(user):
+        """Serialize chaincode operations for one organization only."""
+        organization_model = type(user.organization)
+        return organization_model.objects.select_for_update().get(pk=user.organization.pk)
 
     @swagger_auto_schema(
         operation_summary="List all chaincodes of the current organization",
@@ -62,15 +69,17 @@ class ChaincodeViewSet(viewsets.ViewSet):
         ),
     )
     def create(self, request):
-        serializer = ChaincodeCreateBody(data=request.data, context={
-            "user": request.user,
-            "organization": request.user.organization,
-        })
-        serializer.is_valid(raise_exception=True)
-        return Response(
-            status=status.HTTP_201_CREATED,
-            data=ok(serializer.save().data)
-        )
+        with transaction.atomic():
+            organization = self._lock_organization(request.user)
+            serializer = ChaincodeCreateBody(data=request.data, context={
+                "user": request.user,
+                "organization": organization,
+            })
+            serializer.is_valid(raise_exception=True)
+            return Response(
+                status=status.HTTP_201_CREATED,
+                data=ok(serializer.save().data)
+            )
 
     @swagger_auto_schema(
         operation_summary="Install a chaincode for the current organization",
@@ -80,16 +89,12 @@ class ChaincodeViewSet(viewsets.ViewSet):
     )
     @action(detail=True, methods=["PUT"])
     def install(self, request, pk=None):
-        serializer = ChaincodeInstallBody(
-            data={
-                "id": pk
-            },
-            context={"organization": request.user.organization})
-        serializer.is_valid(raise_exception=True)
-        serializer.save()
-        return Response(
-            status=status.HTTP_204_NO_CONTENT,
-        )
+        with transaction.atomic():
+            organization = self._lock_organization(request.user)
+            serializer = ChaincodeInstallBody(data={"id": pk}, context={"organization": organization})
+            serializer.is_valid(raise_exception=True)
+            serializer.save()
+            return Response(status=status.HTTP_204_NO_CONTENT)
 
     @swagger_auto_schema(
         operation_summary="Approve a chaincode for the current organization",
@@ -99,16 +104,12 @@ class ChaincodeViewSet(viewsets.ViewSet):
     )
     @action(detail=True, methods=["PUT"])
     def approve(self, request, pk=None):
-        serializer = ChaincodeApproveBody(
-            data={
-                "id": pk
-            },
-            context={"organization": request.user.organization})
-        serializer.is_valid(raise_exception=True)
-        serializer.save()
-        return Response(
-            status=status.HTTP_204_NO_CONTENT,
-        )
+        with transaction.atomic():
+            organization = self._lock_organization(request.user)
+            serializer = ChaincodeApproveBody(data={"id": pk}, context={"organization": organization})
+            serializer.is_valid(raise_exception=True)
+            serializer.save()
+            return Response(status=status.HTTP_204_NO_CONTENT)
 
     @swagger_auto_schema(
         operation_summary="Commit a chaincode to its channel",
@@ -118,16 +119,12 @@ class ChaincodeViewSet(viewsets.ViewSet):
     )
     @action(detail=True, methods=["PUT"])
     def commit(self, request, pk=None):
-        serializer = ChaincodeCommitBody(
-            data={
-                "id": pk
-            },
-            context={"organization": request.user.organization})
-        serializer.is_valid(raise_exception=True)
-        serializer.save()
-        return Response(
-            status=status.HTTP_204_NO_CONTENT,
-        )
+        with transaction.atomic():
+            organization = self._lock_organization(request.user)
+            serializer = ChaincodeCommitBody(data={"id": pk}, context={"organization": organization})
+            serializer.is_valid(raise_exception=True)
+            serializer.save()
+            return Response(status=status.HTTP_204_NO_CONTENT)
 
     @swagger_auto_schema(
         operation_summary="Invoke/Query a chaincode for the current organization",
@@ -138,14 +135,12 @@ class ChaincodeViewSet(viewsets.ViewSet):
     )
     @action(detail=True, methods=["PUT"])
     def transact(self, request, pk=None):
-        serializer = ChaincodeRequestBody(
-            data={
-                "id": pk,
-                **request.data
-            },
-            context={"organization": request.user.organization})
-        serializer.is_valid(raise_exception=True)
-        serializer.save()
-        return Response(
-            status=status.HTTP_204_NO_CONTENT,
-        )
+        with transaction.atomic():
+            organization = self._lock_organization(request.user)
+            serializer = ChaincodeRequestBody(
+                data={"id": pk, **request.data},
+                context={"organization": organization},
+            )
+            serializer.is_valid(raise_exception=True)
+            serializer.save()
+            return Response(status=status.HTTP_204_NO_CONTENT)
