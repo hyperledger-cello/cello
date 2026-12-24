@@ -1,10 +1,12 @@
+# SPDX-License-Identifier: Apache-2.0
+
 from urllib.parse import urlparse
 
 from django.core.exceptions import ValidationError
 from django.core.validators import URLValidator
 from fqdn import FQDN
 
-_url_validator = URLValidator()
+_url_validator = URLValidator(schemes=("http", "https"))
 
 
 def validate_url(value):
@@ -14,7 +16,7 @@ def validate_url(value):
     except ValidationError:
         parsed = urlparse(value)
         scheme, host = parsed.scheme, parsed.hostname or ""
-        if scheme not in ("http", "https"):
+        if scheme not in _url_validator.schemes:
             raise ValidationError(
                 "Invalid scheme. URLs must start with 'http' or 'https'"
             )
