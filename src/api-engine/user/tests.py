@@ -52,6 +52,22 @@ class UserListPaginationTests(TestCase):
         # Out-of-range pages return the last page, as the chaincode list does.
         self.assertEqual(len(res.data["data"]["data"]), 1)
 
+    def test_page_past_the_end_returns_last_page_users(self):
+        for i in range(3):
+            self.make_user(f"user{i}")
+
+        last = self.list_users("?page=2&per_page=2")
+        beyond = self.list_users("?page=5&per_page=2")
+
+        self.assertEqual(last.status_code, 200)
+        self.assertEqual(beyond.status_code, 200)
+        self.assertEqual(beyond.data["data"]["total"], 4)
+        last_ids = [user["id"] for user in last.data["data"]["data"]]
+        self.assertEqual(len(last_ids), 2)
+        self.assertEqual(
+            [user["id"] for user in beyond.data["data"]["data"]], last_ids
+        )
+
     def test_page_past_the_end_after_shrinking(self):
         # The dashboard is on page 2, then users are deleted so that only
         # one page remains: requesting page 2 again must not fail.

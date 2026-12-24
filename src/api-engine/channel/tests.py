@@ -469,6 +469,15 @@ class ChannelInvitationEndpointTests(TestCase):
         )
         return invitation
 
+    def test_page_past_the_end_of_empty_invitations(self):
+        self._auth(self.admin_token)
+
+        resp = self.client.get(self._url("invitations"), {"page": 2})
+
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(resp.data["data"]["total"], 0)
+        self.assertEqual(resp.data["data"]["data"], [])
+
     def test_member_lists_invitations(self):
         self.create_invitation()
         self._auth(self.admin_token)
