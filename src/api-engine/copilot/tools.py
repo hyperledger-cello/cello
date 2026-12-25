@@ -49,8 +49,19 @@ _LIMIT_SCHEMA = {
     "properties": {
         "limit": {
             "type": "integer",
-            "description": "Maximum items to return (default 50).",
-        }
+            "minimum": 1,
+            "description": "Page size, capped at 100 (default 50).",
+        },
+        "page": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Page number. Defaults to 1; alone uses size 100.",
+        },
+        "per_page": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Page size for older clients. Overrides limit.",
+        },
     },
     "required": [],
 }
@@ -122,8 +133,10 @@ def run_tool(name: str, params: dict, context: ToolContext) -> dict:
     "with name, type and status.",
     _LIMIT_SCHEMA,
 )
-def list_nodes(context, limit=50):
-    return client.list_nodes(context.api_base, context.auth_header, limit)
+def list_nodes(context, limit=None, page=None, per_page=None):
+    return client.list_nodes(
+        context.api_base, context.auth_header, limit, page, per_page
+    )
 
 
 @tool(
@@ -131,8 +144,10 @@ def list_nodes(context, limit=50):
     "List the Fabric channels visible to the caller.",
     _LIMIT_SCHEMA,
 )
-def list_channels(context, limit=50):
-    return client.list_channels(context.api_base, context.auth_header, limit)
+def list_channels(context, limit=None, page=None, per_page=None):
+    return client.list_channels(
+        context.api_base, context.auth_header, limit, page, per_page
+    )
 
 
 @tool(
@@ -140,8 +155,10 @@ def list_channels(context, limit=50):
     "List the deployed chaincodes visible to the caller, with name and version.",
     _LIMIT_SCHEMA,
 )
-def list_chaincodes(context, limit=50):
-    return client.list_chaincodes(context.api_base, context.auth_header, limit)
+def list_chaincodes(context, limit=None, page=None, per_page=None):
+    return client.list_chaincodes(
+        context.api_base, context.auth_header, limit, page, per_page
+    )
 
 
 @tool(
@@ -149,8 +166,10 @@ def list_chaincodes(context, limit=50):
     "List the organizations visible to the caller.",
     _LIMIT_SCHEMA,
 )
-def list_organizations(context, limit=50):
-    return client.list_organizations(context.api_base, context.auth_header, limit)
+def list_organizations(context, limit=None, page=None, per_page=None):
+    return client.list_organizations(
+        context.api_base, context.auth_header, limit, page, per_page
+    )
 
 
 @tool(

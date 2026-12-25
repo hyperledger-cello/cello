@@ -18,6 +18,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from django.test import TestCase
+from requests import Request, RequestException, Session
 from rest_framework.test import APITestCase
 from rest_framework_simplejwt.tokens import AccessToken
 
@@ -159,6 +160,56 @@ class ClientTests(TestCase):
         get.return_value = _rest_response(payload=_list_envelope([]))
         client.list_nodes("http://api/api/v1", "JWT t", limit=5000)
         self.assertEqual(get.call_args.kwargs["params"]["per_page"], 100)
+
+    @patch("copilot.client.requests.get")
+    def test_shared_tools_can_request_a_later_page(self, get):
+        get.return_value = _rest_response(
+            payload=_list_envelope([{"name": "peer100"}], total=101)
+        )
+        for params, query in (
+            ({}, {"per_page": 50}),
+            ({"page": 2}, {"page": 2, "per_page": 100}),
+            ({"page": 2, "limit": 40}, {"page": 2, "per_page": 40}),
+            ({"page": 2, "per_page": 100}, {"page": 2, "per_page": 100}),
+        ):
+            with self.subTest(params=params):
+                result = tools.run_tool("list_nodes", params, _ctx())
+                self.assertEqual(get.call_args.kwargs["params"], query)
+                self.assertEqual(result, {
+                    "ok": True, "count": 1, "total": 101,
+                    "nodes": [{"name": "peer100"}],
+                })
+
+    @patch("copilot.client.requests.get")
+    def test_explicit_authorization_is_kept(self, get):
+        get.return_value = _rest_response(payload=_list_envelope([]))
+        auth_header = "Api-Key example.test-token"
+        client.list_nodes("http://api/api/v1", auth_header)
+        args, kwargs = get.call_args
+        with Session() as session:
+            request = Request(
+                "GET", args[0], auth=kwargs["auth"], headers=kwargs["headers"]
+            )
+            with patch("requests.sessions.get_netrc_auth") as netrc_auth:
+                prepared = session.prepare_request(request)
+            netrc_auth.assert_not_called()
+        self.assertEqual(prepared.headers["Authorization"], auth_header)
+        self.assertFalse(kwargs["allow_redirects"])
+
+    @patch("copilot.client.requests.get")
+    def test_transport_errors_do_not_publish_diagnostic_details(self, get):
+        get.side_effect = RequestException("private transport diagnostic")
+        result = client.list_nodes("http://api/api/v1", "JWT test-token")
+        self.assertEqual(result, {
+            "ok": False, "error": "Cello API request failed",
+        })
+
+    @patch("copilot.client.requests.get")
+    def test_http_diagnostics_redact_the_credential(self, get):
+        auth_header = "Api-Key example.test-token"
+        get.return_value = _rest_response(status_code=401, text=auth_header)
+        result = client.list_nodes("http://api/api/v1", auth_header)
+        self.assertEqual(result["detail"], "Api-Key [redacted]")
 
     @patch("copilot.client.requests.get")
     def test_http_error_becomes_a_structured_error(self, get):
