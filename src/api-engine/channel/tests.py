@@ -7,10 +7,12 @@ from unittest.mock import patch
 from django.core.files.base import ContentFile
 from django.db import IntegrityError, transaction
 from django.test import TestCase
+from requests.exceptions import Timeout
 from rest_framework import status
 from rest_framework.test import APIClient
 from rest_framework_simplejwt.tokens import RefreshToken
 
+from channel import service
 from channel.models import (
     Channel,
     ChannelInvitation,
@@ -62,6 +64,25 @@ class ChannelInvitationTestCase(TestCase):
             organization=self.invited_org,
         )
         return invitation
+
+    @patch("channel.service.CHANNEL_AGENT_TIMEOUT", 7)
+    @patch("channel.service.requests")
+    def test_channel_creation_timeout_leaves_no_channel(self, agent):
+        for method in ("get", "post"):
+            with self.subTest(method=method):
+                agent.reset_mock(side_effect=True)
+                getattr(agent, method).side_effect = Timeout()
+                with self.assertRaises(Timeout):
+                    service.create(self.member_org, "newchannel")
+
+                agent.get.assert_called_once()
+                self.assertEqual(agent.get.call_args.kwargs["timeout"], 7)
+                if method == "get":
+                    agent.post.assert_not_called()
+                else:
+                    agent.post.assert_called_once()
+                    self.assertEqual(agent.post.call_args.kwargs["timeout"], 7)
+                self.assertFalse(Channel.objects.filter(name="newchannel").exists())
 
     def test_invitation_defaults_to_draft(self):
         invitation = ChannelInvitation.objects.create(
@@ -469,6 +490,15 @@ class ChannelInvitationEndpointTests(TestCase):
         )
         return invitation
 
+    def test_page_past_the_end_of_empty_invitations(self):
+        self._auth(self.admin_token)
+
+        resp = self.client.get(self._url("invitations"), {"page": 2})
+
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(resp.data["data"]["total"], 0)
+        self.assertEqual(resp.data["data"]["data"], [])
+
     def test_member_lists_invitations(self):
         self.create_invitation()
         self._auth(self.admin_token)
@@ -721,19 +751,30 @@ class ChannelInvitationEndpointTests(TestCase):
 
         self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST)
 
-    @patch("channel.serializers.create_invitation_artifact")
-    def test_agent_failure_no_partial_state(self, mock_create_artifact):
-        mock_create_artifact.side_effect = RuntimeError("Agent error")
+    @patch("channel.service.CHANNEL_AGENT_TIMEOUT", 7)
+    @patch("channel.service.requests")
+    def test_invitation_timeout_leaves_no_partial_state(self, agent):
         self._auth(self.admin_token)
+        for method in ("get", "post"):
+            with self.subTest(method=method):
+                agent.reset_mock(side_effect=True)
+                getattr(agent, method).side_effect = Timeout()
+                resp = self.client.post(
+                    self._url("invitations"),
+                    {"organization_ids": [self.invited_org.id]},
+                    format="json",
+                )
 
-        resp = self.client.post(
-            self._url("invitations"),
-            {"organization_ids": [self.invited_org.id]},
-            format="json",
-        )
-
-        self.assertEqual(resp.status_code, status.HTTP_500_INTERNAL_SERVER_ERROR)
-        self.assertEqual(ChannelInvitation.objects.count(), 0)
+                self.assertEqual(resp.status_code, status.HTTP_500_INTERNAL_SERVER_ERROR)
+                agent.get.assert_called_once()
+                self.assertEqual(agent.get.call_args.kwargs["timeout"], 7)
+                if method == "get":
+                    agent.post.assert_not_called()
+                else:
+                    agent.post.assert_called_once()
+                    self.assertEqual(agent.post.call_args.kwargs["timeout"], 7)
+                self.assertEqual(ChannelInvitation.objects.count(), 0)
+                self.assertEqual(ChannelInvitationInvitee.objects.count(), 0)
 
     def _create_draft_invitation(self, required_signatures=1):
         resp = self.client.post(
@@ -871,10 +912,10 @@ class ChannelInvitationEndpointTests(TestCase):
         self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST)
 
     @patch("channel.serializers.create_invitation_artifact")
-    @patch("channel.serializers.sign_invitation_artifact")
-    def test_agent_failure_sets_failed_status(self, mock_sign, mock_create):
+    @patch("channel.service.CHANNEL_AGENT_TIMEOUT", 7)
+    @patch("channel.service.requests.post", side_effect=Timeout)
+    def test_agent_timeout_sets_failed_status(self, mock_post, mock_create):
         mock_create.return_value = (b"artifact", "a" * 64)
-        mock_sign.side_effect = RuntimeError("Agent unreachable")
         self._auth(self.admin_token)
         invitation = self._create_draft_invitation()
 
@@ -884,6 +925,8 @@ class ChannelInvitationEndpointTests(TestCase):
         )
 
         self.assertEqual(resp.status_code, status.HTTP_500_INTERNAL_SERVER_ERROR)
+        mock_post.assert_called_once()
+        self.assertEqual(mock_post.call_args.kwargs["timeout"], 7)
         invitation.refresh_from_db()
         self.assertEqual(invitation.status, ChannelInvitation.Status.FAILED)
         self.assertEqual(invitation.error_message, "Signing operation failed.")
@@ -951,9 +994,9 @@ class ChannelInvitationEndpointTests(TestCase):
 
         self.assertEqual(resp.status_code, status.HTTP_404_NOT_FOUND)
 
-    @patch("channel.serializers.accept_invitation")
-    def test_agent_failure_on_accept_sets_failed(self, mock_accept):
-        mock_accept.side_effect = RuntimeError("Agent unreachable")
+    @patch("channel.service.CHANNEL_AGENT_TIMEOUT", 7)
+    @patch("channel.service.requests.post", side_effect=Timeout)
+    def test_agent_timeout_on_accept_sets_failed(self, mock_post):
         self._auth(self.invited_token)
         invitation = self._create_ready_invitation()
 
@@ -963,6 +1006,8 @@ class ChannelInvitationEndpointTests(TestCase):
         )
 
         self.assertEqual(resp.status_code, status.HTTP_500_INTERNAL_SERVER_ERROR)
+        mock_post.assert_called_once()
+        self.assertEqual(mock_post.call_args.kwargs["timeout"], 7)
         invitation.refresh_from_db()
         self.assertEqual(invitation.status, ChannelInvitation.Status.FAILED)
         self.assertEqual(invitation.error_message, "Accept operation failed.")

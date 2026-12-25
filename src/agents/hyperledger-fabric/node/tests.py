@@ -1,11 +1,16 @@
+# SPDX-License-Identifier: Apache-2.0
+
 from unittest.mock import MagicMock, mock_open, patch
 
 import docker
 from django.test import TestCase
 from rest_framework.test import APIRequestFactory
 
-from node.serializers import NodeLogsRequestSerializer
-from node.views import NodeViewSet
+# URL checks import both services, which connect to Docker at import time.
+with patch("docker.DockerClient"):
+    import chaincode.service  # noqa: F401
+    from node.serializers import NodeLogsRequestSerializer
+    from node.views import NodeViewSet
 
 CRYPTO_YAML = "PeerOrgs:\n  - Domain: org1.example.com\nOrdererOrgs:\n  - Domain: orderer.example.com\n"
 
@@ -52,6 +57,29 @@ class NodeLogsSerializerTests(TestCase):
         self.assertFalse(s.is_valid())
         s = NodeLogsRequestSerializer(data={"type": "PEER", "name": "peer0", "tail": 50})
         self.assertTrue(s.is_valid(), s.errors)
+
+
+@patch("node.service.open", new_callable=mock_open, read_data=CRYPTO_YAML)
+@patch("node.service.docker_client")
+class NodeStatusViewTests(TestCase):
+    def setUp(self):
+        self.request = APIRequestFactory().get(
+            "/api/v1/nodes/status?type=PEER&name=peer0"
+        )
+        self.view = NodeViewSet.as_view({"get": "status"})
+
+    def test_status_returns_200(self, mock_docker, _mock_open):
+        mock_docker.containers.get.return_value.status = "running"
+        response = self.view(self.request)
+        mock_docker.containers.get.assert_called_once_with("peer0.org1.example.com")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data, {"status": "running"})
+
+    def test_status_not_found_returns_404(self, mock_docker, _mock_open):
+        mock_docker.containers.get.side_effect = docker.errors.NotFound("not found")
+        response = self.view(self.request)
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(response.data, {"detail": "not found"})
 
 
 class NodeLogsViewTests(TestCase):

@@ -4,6 +4,7 @@
 #
 import logging
 from typing import Optional
+import uuid
 
 from drf_yasg.utils import swagger_auto_schema
 from rest_framework import viewsets, status
@@ -11,11 +12,11 @@ from rest_framework.decorators import action
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
+from rest_framework_simplejwt.authentication import JWTAuthentication
 
-from api.common import ok
+from api.common import err, ok
 from api.common.response import make_response_serializer
 
-from api.exceptions import CustomError
 from common.serializers import PageQuerySerializer
 from user.serializers import (
     UserCreateBody,
@@ -32,6 +33,16 @@ LOG = logging.getLogger(__name__)
 class UserViewSet(viewsets.ViewSet):
     permission_classes = [IsAuthenticated]
 
+    @staticmethod
+    def _require_admin(request: Request) -> Optional[Response]:
+        """Return a 403 response if the authenticated user is not an admin."""
+        if not getattr(request.user, "is_admin", False):
+            return Response(
+                status=status.HTTP_403_FORBIDDEN,
+                data=err("Admin role required."),
+            )
+        return None
+
     @swagger_auto_schema(
         operation_summary="List users in the current organization",
         query_serializer=PageQuerySerializer(),
@@ -47,7 +58,7 @@ class UserViewSet(viewsets.ViewSet):
             data=ok(UserList({
                 "total": p.count,
                 "data": UserInfo(
-                    p.page(serializer.data['page']).object_list,
+                    p.get_page(serializer.data['page']).object_list,
                     many=True
                 ).data,
             }).data),
@@ -61,13 +72,15 @@ class UserViewSet(viewsets.ViewSet):
         ),
     )
     def create(self, request: Request) -> Response:
+        denied = self._require_admin(request)
+        if denied is not None:
+            return denied
         serializer = UserCreateBody(data=request.data, context={"organization": request.user.organization})
         serializer.is_valid(raise_exception=True)
-        response = UserID(data={"id": serializer.save().id})
-        response.is_valid(raise_exception=True)
+        user = serializer.save()
         return Response(
             status=status.HTTP_201_CREATED,
-            data=ok(response.data),
+            data=ok(UserID(user).data),
         )
 
     @swagger_auto_schema(
@@ -77,10 +90,30 @@ class UserViewSet(viewsets.ViewSet):
         )
     )
     def destroy(self, request: Request, pk: Optional[str] = None) -> Response:
+        denied = self._require_admin(request)
+        if denied is not None:
+            return denied
+
         try:
-            UserProfile.objects.get(organzation=request.user.organization, id=pk).delete()
-        except Exception as e:
-            raise CustomError(detail=str(e))
+            user_id = uuid.UUID(str(pk))
+        except (TypeError, ValueError):
+            return Response(
+                status=status.HTTP_400_BAD_REQUEST,
+                data=err("Invalid user ID."),
+            )
+
+        try:
+            user = UserProfile.objects.get(
+                organization=request.user.organization,
+                id=user_id,
+            )
+        except UserProfile.DoesNotExist:
+            return Response(
+                status=status.HTTP_404_NOT_FOUND,
+                data=err("User not found."),
+            )
+
+        user.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
 
     @swagger_auto_schema(
@@ -93,6 +126,9 @@ class UserViewSet(viewsets.ViewSet):
         methods=["PUT"],
         detail=False,
         url_path="password",
+        # JWT only: an API key must not be able to set the account password,
+        # or a leaked key could take over the account and outlive its revocation.
+        authentication_classes=[JWTAuthentication],
     )
     def password(self, request: Request) -> Response:
         serializer = UserPasswordUpdate(data=request.data, context={"request": request})
