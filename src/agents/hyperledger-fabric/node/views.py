@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: Apache-2.0
+
 import docker
 from drf_spectacular.utils import extend_schema
 from rest_framework import viewsets, status
@@ -18,10 +20,12 @@ class NodeViewSet(viewsets.ViewSet):
     def status(self, request):
         serializer = NodeStatusRequestSerializer(data=request.query_params)
         serializer.is_valid(raise_exception=True)
+        try:
+            data = serializer.save().data
+        except docker.errors.NotFound as exc:
+            return Response(data={"detail": str(exc)}, status=status.HTTP_404_NOT_FOUND)
 
-        return Response(
-            data=serializer.save().data,
-            status=status.HTTP_200_OK)
+        return Response(data=data, status=status.HTTP_200_OK)
 
     @extend_schema(
         parameters=[NodeLogsRequestSerializer],
@@ -37,7 +41,6 @@ class NodeViewSet(viewsets.ViewSet):
             return Response(data={"detail": str(exc)}, status=status.HTTP_404_NOT_FOUND)
 
         return Response(data=data, status=status.HTTP_200_OK)
-
 
     @extend_schema(
         request=NodeRequestSerializer,
