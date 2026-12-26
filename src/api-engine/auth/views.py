@@ -2,6 +2,7 @@ import logging
 from typing import Union
 
 from django.contrib.auth import authenticate
+from django.core.exceptions import ValidationError
 from drf_yasg.utils import swagger_auto_schema
 from rest_framework import viewsets, status
 from rest_framework.request import Request
@@ -89,8 +90,17 @@ class CelloTokenVerifyView(TokenVerifyView):
             access_token = AccessToken(
                 token=serializer.validated_data["token"],
             )
-            user = UserProfile.objects.get(pk=access_token["user_id"])
-        except (TokenError, UserProfile.DoesNotExist):
+            user_id = access_token.get("user_id")
+            if user_id is None:
+                raise KeyError("user_id")
+            user = UserProfile.objects.get(pk=user_id, is_active=True)
+        except (
+            TokenError,
+            KeyError,
+            ValueError,
+            ValidationError,
+            UserProfile.DoesNotExist,
+        ):
             LOG.exception("invalid token error")
             return Response(
                 data=err(msg="invalid token"),
