@@ -5,6 +5,7 @@ from typing import Optional
 
 from runtime.base import RuntimeBackend
 from runtime.docker import DockerRuntime
+from runtime.kubernetes import KubernetesRuntime
 
 _runtime_instance: Optional[RuntimeBackend] = None
 
@@ -22,6 +23,8 @@ def get_runtime(backend: Optional[str] = None) -> RuntimeBackend:
     selected = (backend or os.environ.get("CELLO_RUNTIME", "docker")).strip().lower()
     if selected == "docker":
         instance: RuntimeBackend = DockerRuntime()
+    elif selected in ("kubernetes", "k8s"):
+        instance = KubernetesRuntime()
     else:
         raise ValueError(f"Unsupported runtime backend: {selected!r}")
 

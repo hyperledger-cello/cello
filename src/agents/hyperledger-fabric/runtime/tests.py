@@ -85,3 +85,87 @@ class TestRuntimeFactory:
     def test_unsupported_runtime_raises_value_error(self):
         with pytest.raises(ValueError, match="Unsupported runtime backend"):
             get_runtime("unknown-backend")
+
+
+class TestKubernetesRuntime:
+    def test_get_node_status_maps_running_phase(self):
+        from runtime.kubernetes import KubernetesRuntime
+
+        mock_core = MagicMock()
+        mock_pod = MagicMock()
+        mock_pod.status.phase = "Running"
+        mock_core.list_namespaced_pod.return_value.items = [mock_pod]
+
+        rt = KubernetesRuntime(core_v1=mock_core, apps_v1=MagicMock(), namespace="cello")
+        assert rt.get_node_status("peer0.org1.example.com") == "running"
+        mock_core.list_namespaced_pod.assert_called_once_with(
+            namespace="cello",
+            label_selector="cello.hyperledger.org/node=peer0-org1-example-com",
+        )
+
+    def test_get_node_status_not_found_when_no_pods(self):
+        from runtime.kubernetes import KubernetesRuntime
+
+        mock_core = MagicMock()
+        mock_core.list_namespaced_pod.return_value.items = []
+
+        rt = KubernetesRuntime(core_v1=mock_core, apps_v1=MagicMock())
+        with pytest.raises(NodeNotFoundError):
+            rt.get_node_status("peer0.org1.example.com")
+
+    def test_get_node_logs_returns_pod_log(self):
+        from runtime.kubernetes import KubernetesRuntime
+
+        mock_core = MagicMock()
+        mock_pod = MagicMock()
+        mock_pod.metadata.name = "peer0-org1-example-com-abc12"
+        mock_core.list_namespaced_pod.return_value.items = [mock_pod]
+        mock_core.read_namespaced_pod_log.return_value = "peer started\n"
+
+        rt = KubernetesRuntime(core_v1=mock_core, apps_v1=MagicMock(), namespace="cello")
+        assert rt.get_node_logs("peer0.org1.example.com", tail=50) == "peer started\n"
+        mock_core.read_namespaced_pod_log.assert_called_once_with(
+            name="peer0-org1-example-com-abc12",
+            namespace="cello",
+            tail_lines=50,
+            timestamps=False,
+        )
+
+    def test_create_node_creates_deployment_and_service(self):
+        from runtime.kubernetes import KubernetesRuntime
+
+        mock_core = MagicMock()
+        mock_apps = MagicMock()
+        rt = KubernetesRuntime(core_v1=mock_core, apps_v1=mock_apps, namespace="cello")
+
+        rt.create_node(
+            node_type=NodeType.PEER,
+            node_name="peer0.org1.example.com",
+            image="hyperledger/fabric:2.5.10",
+            command='bash /tmp/init.sh "peer node start"',
+            environment={"HLF_NODE_TLS": b"base64bytes", "FABRIC_LOGGING_SPEC": "INFO"},
+        )
+
+        mock_apps.create_namespaced_deployment.assert_called_once()
+        dep_kwargs = mock_apps.create_namespaced_deployment.call_args.kwargs
+        assert dep_kwargs["namespace"] == "cello"
+        dep = dep_kwargs["body"]
+        assert dep.metadata.name == "peer0-org1-example-com"
+        env_map = {e.name: e.value for e in dep.spec.template.spec.containers[0].env}
+        assert env_map["HLF_NODE_TLS"] == "base64bytes"
+        assert env_map["FABRIC_LOGGING_SPEC"] == "INFO"
+
+        mock_core.create_namespaced_service.assert_called_once()
+        svc = mock_core.create_namespaced_service.call_args.kwargs["body"]
+        assert svc.metadata.name == "peer0-org1-example-com"
+        assert [p.port for p in svc.spec.ports] == [7051, 7052, 9444]
+
+    def test_factory_selects_kubernetes_runtime(self):
+        from runtime.kubernetes import KubernetesRuntime
+
+        reset_runtime()
+        try:
+            assert isinstance(get_runtime("kubernetes"), KubernetesRuntime)
+            assert isinstance(get_runtime("k8s"), KubernetesRuntime)
+        finally:
+            reset_runtime()
