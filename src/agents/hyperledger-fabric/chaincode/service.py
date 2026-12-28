@@ -3,15 +3,14 @@ import logging
 import os
 import subprocess
 import tarfile
-import docker
 import yaml
 from typing import List, Optional, Dict, Any
 
 from chaincode.enums import ChaincodeStatus
 from hyperledger_fabric.settings import CELLO_HOME, CRYPTO_CONFIG, FABRIC_TOOL, FABRIC_VERSION
+from runtime import get_runtime
 
 LOG = logging.getLogger(__name__)
-docker_client = docker.DockerClient("unix:///var/run/docker.sock")
 
 def get_chaincode_status(
         package_id: str,
@@ -281,7 +280,7 @@ def install_chaincode(file_path: str):
     ) as f:
         crypto_config = yaml.safe_load(f)
 
-    docker_client.images.pull("hyperledger/fabric-ccenv", tag=FABRIC_VERSION.rsplit(".", 1)[0])
+    get_runtime().prepare_chaincode_env(FABRIC_VERSION)
 
     peer_organization_directory = os.path.join(
         CELLO_HOME,

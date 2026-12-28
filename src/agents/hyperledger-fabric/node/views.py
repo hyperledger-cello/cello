@@ -1,6 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
 
-import docker
 from drf_spectacular.utils import extend_schema
 from rest_framework import viewsets, status
 from rest_framework.decorators import action
@@ -8,6 +7,7 @@ from rest_framework.response import Response
 
 from node.serializers import NodeLogsRequestSerializer, NodeLogsResponseSerializer, NodeRequestSerializer, \
     NodeResponseSerializer, NodeStatusRequestSerializer, NodeStatusSerializer
+from runtime import NodeNotFoundError
 
 
 # Create your views here.
@@ -22,7 +22,7 @@ class NodeViewSet(viewsets.ViewSet):
         serializer.is_valid(raise_exception=True)
         try:
             data = serializer.save().data
-        except docker.errors.NotFound as exc:
+        except NodeNotFoundError as exc:
             return Response(data={"detail": str(exc)}, status=status.HTTP_404_NOT_FOUND)
 
         return Response(data=data, status=status.HTTP_200_OK)
@@ -37,7 +37,7 @@ class NodeViewSet(viewsets.ViewSet):
         serializer.is_valid(raise_exception=True)
         try:
             data = serializer.save().data
-        except docker.errors.NotFound as exc:
+        except NodeNotFoundError as exc:
             return Response(data={"detail": str(exc)}, status=status.HTTP_404_NOT_FOUND)
 
         return Response(data=data, status=status.HTTP_200_OK)
