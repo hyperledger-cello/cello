@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from django.test import TestCase
 from rest_framework import status
@@ -53,6 +53,34 @@ class NodeViewSetTests(TestCase):
                     [str(node.id) for node in nodes],
                 )
                 self.assertEqual(result["total"], len(nodes))
+
+    def test_missing_container_does_not_hide_other_nodes(self):
+        missing = self.nodes[1]
+
+        def agent_get(url, params=None):
+            response = Mock(status_code=200)
+            if params and params["name"] == missing.name:
+                response.status_code = 404
+                response.json.return_value = {"detail": "No such container"}
+            else:
+                response.json.return_value = {"status": Node.Status.RUNNING}
+            return response
+
+        self.agent.get.side_effect = agent_get
+        response = self.client.get(NODES)
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        result = response.data["data"]
+        self.assertEqual(result["total"], len(self.nodes))
+        self.assertEqual(
+            {item["name"]: item["status"] for item in result["data"]},
+            {
+                node.name: (
+                    Node.Status.FAILED if node == missing else Node.Status.RUNNING
+                )
+                for node in self.nodes
+            },
+        )
 
     def test_page_past_end_returns_last_page_and_full_organization_total(self):
         response = self.client.get(NODES, {"page": 99, "per_page": 2})
