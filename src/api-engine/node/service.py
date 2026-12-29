@@ -38,9 +38,15 @@ def _get_agent_base(agent_url: str) -> str:
 def get_node_status(organization: Organization, node: Node) -> str:
     base = _get_agent_base(organization.agent_url)
     requests.get(urljoin(base, "health")).raise_for_status()
-    return requests.get(
+    response = requests.get(
         urljoin(base, "nodes/status"),
-        params=dict(type=node.type, name=node.name)).json()["status"]
+        params=dict(type=node.type, name=node.name),
+    )
+    # A removed container should not prevent listing the other nodes.
+    if response.status_code == 404:
+        return Node.Status.FAILED
+    response.raise_for_status()
+    return response.json()["status"]
 
 
 def organization_peer_exists(organization: Organization) -> bool:
