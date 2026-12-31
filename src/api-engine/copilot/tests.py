@@ -162,6 +162,20 @@ class ClientTests(TestCase):
         self.assertEqual(get.call_args.kwargs["params"]["per_page"], 100)
 
     @patch("copilot.client.requests.get")
+    def test_integral_json_numbers_as_page_sizes(self, get):
+        rows = [{"name": "peer0"}, {"name": "peer1"}]
+        get.return_value = _rest_response(payload=_list_envelope(rows))
+        for params in ({"limit": 1.0}, {"limit": 2, "per_page": 1.0}):
+            with self.subTest(params=params):
+                result = tools.run_tool("list_nodes", params, _ctx())
+                self.assertTrue(result["ok"], result)
+                self.assertEqual(result["nodes"], rows[:1])
+                self.assertEqual(result["total"], 2)
+                self.assertIsInstance(
+                    get.call_args.kwargs["params"]["per_page"], int
+                )
+
+    @patch("copilot.client.requests.get")
     def test_shared_tools_can_request_a_later_page(self, get):
         get.return_value = _rest_response(
             payload=_list_envelope([{"name": "peer100"}], total=101)
