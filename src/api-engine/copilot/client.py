@@ -130,6 +130,9 @@ def _listing(api_base, auth_header, key, limit, page, per_page):
         per_page = limit if limit is not None else (
             50 if page is None else MAX_PER_PAGE
         )
+    # JSON Schema accepts 1.0 as an integer, but Python slices do not.
+    if isinstance(per_page, float) and per_page.is_integer():
+        per_page = int(per_page)
     params = {"per_page": min(per_page, MAX_PER_PAGE)}
     if page is not None:
         params["page"] = page
